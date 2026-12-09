@@ -20,6 +20,8 @@ jobs:
         with: { submodules: recursive }
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Short path (mwccarm rejects the long runner path in MWCIncludes)
+        run: sudo mkdir /o && sudo mount --bind "$GITHUB_WORKSPACE" /o
       - name: Packages
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build python3 zip
       - uses: actions/cache@v4
@@ -28,22 +30,26 @@ jobs:
           key: toolchains-${{ hashFiles('tools/fetch_toolchains.sh', 'tools/toolchains.lock') }}
       - name: Toolchains
         run: |
+          cd /o
           tools/fetch_toolchains.sh
           tools/fetch_toolchains.sh windows
       - name: ROM builds (link maps for the wasm cores)
         run: |
+          cd /o
           tools/rom_build.sh platinum
           tools/rom_build.sh diamond
           tools/rom_build.sh pearl
       - name: Wasm cores
         run: |
+          cd /o
           (cd games/platinum && make -f pc/Makefile.wasm -j4)
           (cd games/diamond && make -f pc/Makefile.wasm -j4)
           (cd games/diamond && make -f pc/Makefile.wasm -j4 GAME_VERSION=PEARL)
       - name: Package
-        run: tools/package_windows.sh
+        run: cd /o && tools/package_windows.sh
       - name: Check (nativeplat.exe present, no ROM or save data)
         run: |
+          cd /o
           z=build/dist/nativeplat-windows-x64.zip
           unzip -Z1 "$z" | grep -qi 'nativeplat\.exe$' || { echo "::error::nativeplat.exe missing"; exit 1; }
           if unzip -Z1 "$z" | grep -Ei '\.(nds|srl|gba|sav|3ds|cxi|cci|cia)$'; then
@@ -52,7 +58,7 @@ jobs:
       - name: Publish
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          cd build/dist
+          cd /o/build/dist
           sha256sum nativeplat-windows-x64.zip > nativeplat-windows-x64.zip.sha256
           tag="build-${GITHUB_SHA::9}"
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "$tag exists"; exit 0; }
