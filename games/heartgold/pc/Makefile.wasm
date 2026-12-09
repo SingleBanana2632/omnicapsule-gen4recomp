@@ -218,16 +218,18 @@ all: $(TARGET)
 HG_LINT_ASM = $(ARMREC_S) $(EXTRACTED_ASM)
 HG_LINT_C = $(addprefix $(ROOT)/,$(GAME_DIRECT)) $(GAME_PREP:%=$(BUILD)/prep/%) \
             $(MYPC)/src/pc_hg_dsprot.c $(MYPC)/src/pc_hg_crt0.c $(MYPC)/src/pc_hg_field.c
+# The lint lists are long enough that one shell command holding them exceeds Linux's 128 KB
+# per-argument limit (E2BIG), so they go through files read back with $$(cat ...).
 POST_LINK ?= $(PYTHON) $(PCDIR)/tools/dp_arity_lint.py --allow $(MYPC)/arity_allow.txt \
-               $(OBJ) $(HG_LINT_ASM) && \
+               $$(cat $(BUILD)/lint.obj) $$(cat $(BUILD)/lint.asm) && \
              $(PYTHON) $(PCDIR)/tools/dp_retwidth_lint.py --allow $(MYPC)/retwidth_allow.txt \
-               $(OBJ) $(ROMBUILD) $(HG_LINT_ASM) && \
+               $$(cat $(BUILD)/lint.obj) $(ROMBUILD) $$(cat $(BUILD)/lint.asm) && \
              $(PYTHON) $(PCDIR)/tools/dp_voidret_lint.py --allow $(MYPC)/voidret_allow.txt \
-               $(OBJ) $(HG_LINT_ASM) && \
-             $(PYTHON) $(PCDIR)/tools/dp_adjacency_lint.py $(WASM_MAP) $(HG_LINT_ASM) && \
+               $$(cat $(BUILD)/lint.obj) $$(cat $(BUILD)/lint.asm) && \
+             $(PYTHON) $(PCDIR)/tools/dp_adjacency_lint.py $(WASM_MAP) $$(cat $(BUILD)/lint.asm) && \
              $(PYTHON) $(PCDIR)/tools/dp_ovlabel_lint.py --allow $(MYPC)/ovlabel_allow.txt \
-               --xmap $(ROM_XMAP) --ovmap $(HG_C_OVERLAYS) $(HG_LINT_ASM) $(HG_LINT_C) && \
-             $(PYTHON) $(FPFLOW) solve --allow $(MYPC)/fpflow_allow.txt $(HG_FPFLOW) && \
+               --xmap $(ROM_XMAP) --ovmap $(HG_C_OVERLAYS) $$(cat $(BUILD)/lint.asm) $$(cat $(BUILD)/lint.c) && \
+             $(PYTHON) $(FPFLOW) solve --allow $(MYPC)/fpflow_allow.txt $$(cat $(BUILD)/lint.fpflow) && \
              $(PYTHON) $(PLAT)/pc/wasm/patch_ov_addrs.py $(TARGET) $(WASM_MAP) $(HG_OVSTATICS_C) && \
              $(PYTHON) $(PLAT)/pc/wasm/check_module.py $(TARGET) \
                $(NPROOT)/core/include/np_guest_abi.h $(PCDIR)/stubs.list --map $(WASM_MAP)
@@ -235,6 +237,7 @@ $(TARGET): $(HG_FPFLOW) $(HG_C_OVERLAYS)
 $(TARGET): $(OBJS) $(LINK_EXTRA_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LINK_EXTRA_OBJS) $(LDLIBS)
+	@$(file >$(BUILD)/lint.obj,$(OBJ))$(file >$(BUILD)/lint.asm,$(HG_LINT_ASM))$(file >$(BUILD)/lint.c,$(HG_LINT_C))$(file >$(BUILD)/lint.fpflow,$(HG_FPFLOW))
 	@$(POST_LINK)
 
 W2C_DIR := $(BUILD)/wasm2c
