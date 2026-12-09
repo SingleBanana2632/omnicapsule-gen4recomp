@@ -39,12 +39,16 @@ jobs:
           tools/rom_build.sh platinum
           tools/rom_build.sh diamond
           tools/rom_build.sh pearl
+          tools/rom_build.sh heartgold
+          tools/rom_build.sh soulsilver
       - name: Wasm cores
         run: |
           cd /o
           (cd games/platinum && make -f pc/Makefile.wasm -j4)
           (cd games/diamond && make -f pc/Makefile.wasm -j4)
           (cd games/diamond && make -f pc/Makefile.wasm -j4 GAME_VERSION=PEARL)
+          (cd games/heartgold && make -f pc/Makefile.wasm -j4)
+          (cd games/heartgold && make -f pc/Makefile.wasm -j4 GAME_VERSION=SOULSILVER)
       - name: Package
         run: cd /o && tools/package_windows.sh
       - name: Check (nativeplat.exe present, no ROM or save data)
@@ -64,4 +68,4 @@ jobs:
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "$tag exists"; exit 0; }
           gh release create "$tag" nativeplat-windows-x64.zip nativeplat-windows-x64.zip.sha256 \
             -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
-            --notes "OmniCapsule build of gen4recomp (nativeplat) for Windows x64: Platinum, Diamond, Pearl. No game data included: the app reads your own ROMs."
+            --notes "OmniCapsule build of gen4recomp (nativeplat) for Windows x64: Platinum, Diamond, Pearl, HeartGold, SoulSilver. No game data included: the app reads your own ROMs."
