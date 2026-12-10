@@ -11,35 +11,42 @@ concurrency: { group: "release-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: write
 jobs:
-  windows:
+  # Everything both platforms share: the ROM builds and the wasm cores. The
+  # cores move between jobs through the Actions cache, not as artifacts, which
+  # anyone could download from a public repository.
+  cores:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 120
     env:
       NP_DOCKER_CONTEXT: default
+    outputs:
+      key: ${{ steps.cores.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-      - name: Short path (mwccarm rejects the long runner path in MWCIncludes)
-        run: sudo mkdir /o && sudo mount --bind "$GITHUB_WORKSPACE" /o
-      - name: Packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build python3 zip
-      - uses: actions/cache@v4
-        with:
-          path: .cache/toolchains
-          key: toolchains-${{ hashFiles('tools/fetch_toolchains.sh', 'tools/toolchains.lock') }}
-      - name: Toolchains
-        run: |
-          cd /o
-          tools/fetch_toolchains.sh
-          tools/fetch_toolchains.sh windows
       - name: Cached wasm cores
         id: cores
         uses: actions/cache/restore@v4
         with:
           path: games/*/build/pc-wasm/*.wasm
           key: cores-${{ hashFiles('games/**/*.c', 'games/**/*.h', 'games/**/*.s', 'games/**/Makefile*', 'tools/toolchains.lock') }}
+          lookup-only: true
+      - name: Free disk space
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Short path (mwccarm rejects the long runner path in MWCIncludes)
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: sudo mkdir /o && sudo mount --bind "$GITHUB_WORKSPACE" /o
+      - name: Packages
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build python3 zip
+      - uses: actions/cache@v4
+        with:
+          path: .cache/toolchains
+          key: toolchains-${{ hashFiles('tools/fetch_toolchains.sh', 'tools/toolchains.lock') }}
+      - name: Toolchains
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: cd /o && tools/fetch_toolchains.sh
       - name: ROM builds (link maps for the wasm cores)
         if: steps.cores.outputs.cache-hit != 'true'
         run: |
@@ -64,8 +71,34 @@ jobs:
         with:
           path: games/*/build/pc-wasm/*.wasm
           key: ${{ steps.cores.outputs.cache-primary-key }}
+
+  windows:
+    needs: cores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      NP_DOCKER_CONTEXT: default
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Short path (mwccarm rejects the long runner path in MWCIncludes)
+        run: sudo mkdir /o && sudo mount --bind "$GITHUB_WORKSPACE" /o
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build python3 zip
+      - uses: actions/cache@v4
+        with:
+          path: .cache/toolchains
+          key: toolchains-${{ hashFiles('tools/fetch_toolchains.sh', 'tools/toolchains.lock') }}
+      - name: Cached wasm cores
+        uses: actions/cache/restore@v4
+        with:
+          path: games/*/build/pc-wasm/*.wasm
+          key: ${{ needs.cores.outputs.key }}
+          fail-on-cache-miss: true
       - name: Package
-        run: cd /o && tools/package_windows.sh
+        run: cd /o && tools/fetch_toolchains.sh && tools/package_windows.sh
       - name: Check (nativeplat.exe present, no ROM or save data)
         run: |
           cd /o
@@ -74,24 +107,60 @@ jobs:
           if unzip -Z1 "$z" | grep -Ei '\.(nds|srl|gba|sav|3ds|cxi|cci|cia)$'; then
             echo "::error::game data in the package"; exit 1
           fi
-      - name: Publish Windows
-        if: github.ref == 'refs/heads/omnicapsule'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/dist/nativeplat-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    needs: cores
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      NP_DOCKER_CONTEXT: default
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Short path (mwccarm rejects the long runner path in MWCIncludes)
+        run: sudo mkdir /o && sudo mount --bind "$GITHUB_WORKSPACE" /o
+      - uses: actions/cache@v4
+        with:
+          path: .cache/toolchains
+          key: toolchains-${{ hashFiles('tools/fetch_toolchains.sh', 'tools/toolchains.lock') }}
+      - name: Cached wasm cores
+        uses: actions/cache/restore@v4
+        with:
+          path: games/*/build/pc-wasm/*.wasm
+          key: ${{ needs.cores.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Linux package and Platinum boot test (glibc 2.35)
+        run: cd /o && tools/ci_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: build/dist/nativeplat-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Windows is released even when Linux fails; the run still shows red.
+  publish:
+    needs: [windows, linux]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && github.ref == 'refs/heads/omnicapsule' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Publish
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          cd /o/build/dist
-          sha256sum nativeplat-windows-x64.zip > nativeplat-windows-x64.zip.sha256
+          cd dist
+          for f in nativeplat-*; do sha256sum "$f" > "$f.sha256"; done
           tag="build-${GITHUB_SHA::9}"
-          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "$tag exists"; exit 0; }
-          gh release create "$tag" nativeplat-windows-x64.zip nativeplat-windows-x64.zip.sha256 \
-            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
-            --notes "OmniCapsule build of gen4recomp (nativeplat) for Windows and Linux x64: Platinum, Diamond, Pearl, HeartGold, SoulSilver. No game data included: the app reads your own ROMs."
-      - name: Linux package (glibc 2.35, in a container)
-        run: docker run --rm -v /o:/o -w /o ubuntu:22.04 bash tools/ci_linux.sh
-      - name: Publish Linux
-        if: github.ref == 'refs/heads/omnicapsule'
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          cd /o/build/dist
-          sha256sum nativeplat-linux-x64.tar.gz | sudo tee nativeplat-linux-x64.tar.gz.sha256
-          gh release upload "build-${GITHUB_SHA::9}" nativeplat-linux-x64.tar.gz nativeplat-linux-x64.tar.gz.sha256 \
-            -R "$GITHUB_REPOSITORY" --clobber
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+              --notes "OmniCapsule build of gen4recomp (nativeplat) for x64: Platinum, Diamond, Pearl, HeartGold, SoulSilver. No game data included: the app reads your own ROMs."
+          gh release upload "$tag" * -R "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,6 @@
+#!/bin/sh
+# C compiler/linker driver for tools/package_linux.sh. A native zig target, so
+# the host's glibc and /usr/include are found; baseline CPU so the binary runs
+# on any x86-64, not just one like the build machine.
+. "$(dirname "$0")/_zig.sh"
+exec "$NP_ZIG" cc -mcpu=baseline "$@"

@@ -4,7 +4,8 @@
 #   nativeplat-linux-x64/
 #     nativeplat  README.txt  LICENSE.txt  THIRD-PARTY.txt
 #
-# Needs clang, cmake, ninja, SDL3's build dependencies, and the wasm cores
+# zig compiles the app (clang on Ubuntu 22.04 takes hours on the generated
+# cores); clang builds SDL3. Needs clang, cmake, ninja, SDL3's build dependencies, and the wasm cores
 # (docs/BUILDING.md). SDL3 is built from its pinned release and linked
 # statically. Build on the oldest distribution you want to support (glibc).
 set -euo pipefail
@@ -17,7 +18,8 @@ CACHE="$ROOT/.cache/sdl3-linux"
 SDL3_VER=3.4.18
 SDL3_SHA=9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 
-"$ROOT/tools/fetch_toolchains.sh"
+"$ROOT/tools/fetch_toolchains.sh" windows # also fetches zig
+ZIG_CC="$ROOT/tools/cmake/zig/x86_64-linux-gnu-cc"
 
 if [ ! -f "$CACHE/prefix/lib/cmake/SDL3/SDL3Config.cmake" ]; then
     mkdir -p "$CACHE"
@@ -41,8 +43,8 @@ for wasm in platinum:platinum/build/pc-wasm/pokeplatinum diamond:diamond/build/p
     guest_args+=("-DNP_GUEST_WASM_$game=$file" "-DNP_GUEST_POSTPROCESS_$game=$ROOT/tools/wasm2c_postprocess.py")
 done
 
-cmake -S "$ROOT/shell" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang \
-    -DCMAKE_ASM_COMPILER=clang -DCMAKE_C_FLAGS="-g0 -D_GNU_SOURCE" -DCMAKE_PREFIX_PATH="$CACHE/prefix" \
+cmake -S "$ROOT/shell" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$ZIG_CC" \
+    -DCMAKE_ASM_COMPILER="$ZIG_CC" -DCMAKE_C_FLAGS="-g0 -D_GNU_SOURCE" -DCMAKE_PREFIX_PATH="$CACHE/prefix" \
     -DNP_CORE=real -DBUILD_TESTING=OFF "${guest_args[@]}"
 cmake --build "$BUILD" --target nativeplat -- -k 0
 
