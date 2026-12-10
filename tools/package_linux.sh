@@ -42,9 +42,9 @@ for wasm in platinum:platinum/build/pc-wasm/pokeplatinum diamond:diamond/build/p
 done
 
 cmake -S "$ROOT/shell" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang \
-    -DCMAKE_ASM_COMPILER=clang -DCMAKE_C_FLAGS=-g0 -DCMAKE_PREFIX_PATH="$CACHE/prefix" \
+    -DCMAKE_ASM_COMPILER=clang -DCMAKE_C_FLAGS="-g0 -D_GNU_SOURCE" -DCMAKE_PREFIX_PATH="$CACHE/prefix" \
     -DNP_CORE=real -DBUILD_TESTING=OFF "${guest_args[@]}"
-cmake --build "$BUILD" --target nativeplat
+cmake --build "$BUILD" --target nativeplat -- -k 0
 
 STAGE="$DIST/$NAME"
 rm -rf "$STAGE" "$DIST/$NAME.tar.gz"
